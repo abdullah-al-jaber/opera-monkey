@@ -1,0 +1,10 @@
+{
+    "include": ["server.ts"],
+    "compilerOptions": {
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "noEmit": true,
+        "allowImportingTsExtensions": true,
+        "types": ["node"]
+    }
+}
