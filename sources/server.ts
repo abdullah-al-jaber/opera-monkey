@@ -6,8 +6,9 @@ import timer from "node:timers/promises";
 import path from "node:path";
 import net from "node:net";
 import util from "node:util";
+
 import WebSocket from "ws";
-import winston from "winston";
+import Winston from "winston";
 
 // CONFIG
 const cdp_socket_path = String.fromCharCode(0) + "com.opera.browser.devtools";
@@ -20,13 +21,13 @@ const script_folder = "./script_folder";
 const log_file = `${state_folder}/log.txt`;
 const data_file = `${state_folder}/data.json`;
 
-const logger = winston.createLogger({
+const logger = Winston.createLogger({
     level: "info",
-    format: winston.format.combine(
-        winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
-        winston.format.printf(({ timestamp, level, message }) => `[${timestamp}] [${level.toUpperCase()}] ${message}`),
+    format: Winston.format.combine(
+        Winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
+        Winston.format.printf(({ timestamp, level, message }) => `[${timestamp}] [${level.toUpperCase()}] ${message}`),
     ),
-    transports: [new winston.transports.File({ filename: log_file, options: { flags: "w" } }), new winston.transports.Console()],
+    transports: [new Winston.transports.File({ filename: log_file, options: { flags: "w" } }), new Winston.transports.Console()],
 });
 const log = {
     info: (...args: unknown[]) => logger.info(util.format(...args)),
@@ -271,10 +272,10 @@ const ws_url_handler = async (ws_url: string) => {
                 } else _call.resolve(message.result);
             }
             if (message.method && cdp_manager._events.has(message.method)) {
-                for (const handler of cdp_manager._events.get(message.method)!) await handler({ ...message.params, sessionId: message.sessionId });
+                for (const _event of cdp_manager._events.get(message.method)!) await _event({ ...message.params, sessionId: message.sessionId });
             }
         } catch (error) {
-            log.error("Websocket Massage Handling Failed !", error);
+            log.error("WebSocket Massage Handling Failed !", error);
         }
     });
 
