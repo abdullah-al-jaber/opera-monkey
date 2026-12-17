@@ -1,308 +1,259 @@
 (() => {
-    const TAG = "ng-nav";
-    const BLOCK_BLANK = true; // silently block about:blank / javascript: popups (popunder trick)
-    if (window[Symbol.for(TAG)]) return;
-    window[Symbol.for(TAG)] = 1;
-    const IS_TOP = window === window.top;
+    const make = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 
-    // Originals, kept so approved navigations bypass our own hooks.
-    const nativeOpen = window.open;
-    const nativeClick = HTMLElement.prototype.click;
-    const nativeDispatch = EventTarget.prototype.dispatchEvent;
-    const nativeSubmit = HTMLFormElement.prototype.submit;
-    const nativeRequestSubmit = HTMLFormElement.prototype.requestSubmit;
-    const formAction = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "action").get;
+    const style = make(
+        "style",
+        "",
+        `
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap");
+:root {
+    --om_font: "JetBrains Mono", monospace;
+    --om_bg: #f2f2f4;
+    --om_text: #111111;
+    --om_box: #ffffff;
+    --om_go: #dcdce1;
+    --om_go_text: #111111;
+    --om_green: #16a34a;
+    --om_red: #dc2626;
+    --om_green_bg: rgba(22, 163, 74, 0.12);
+    --om_red_bg: rgba(220, 38, 38, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --om_bg: #1c1c1e;
+        --om_text: #f2f2f7;
+        --om_box: #2a2a2d;
+        --om_go: #3a3a3f;
+        --om_go_text: #ffffff;
+        --om_green: #34d058;
+        --om_red: #ff5f5f;
+        --om_green_bg: rgba(52, 208, 88, 0.12);
+        --om_red_bg: rgba(255, 95, 95, 0.12);
+    }
+}
+.om_btn, .om_url {
+    box-sizing: border-box;
+    width: 100%;
+    height: 52px;
+    margin: 0;
+    border-radius: 14px;
+    font-family: var(--om_font);
+    font-size: 14px;
+}
+.om_btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px 16px;
+    flex: 1;
+    border: 1px solid transparent;
+    font-weight: 600;
+    transition: transform 0.1s ease;
+}
+.om_btn:active { transform: scale(0.96); }
+.om_sheet {
+    position: fixed;
+    inset: auto 0 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 16px;
+    border: none;
+    border-radius: 24px 24px 0 0;
+    background: var(--om_bg);
+    color: var(--om_text);
+    font-family: var(--om_font);
+    box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.3);
+}
+.om_sheet::backdrop { background: rgba(0, 0, 0, 0.4); }
+.om_row { display: flex; gap: 10px; }
+.om_go { border: none; background: var(--om_go); color: var(--om_go_text); }
+.om_url {
+    padding: 14px;
+    background: var(--om_box);
+    color: var(--om_text);
+    font-size: 13px;
+    word-break: break-all;
+    overflow-x: hidden;
+    overflow-y: auto;
+    user-select: all;
+    -webkit-user-select: all;
+}`,
+    );
 
-    // ---- URL helpers: a "key" is the hostname (www stripped) or the scheme for app links ----
-    const abs = (u) => {
-        try {
-            return new URL(u, document.baseURI).href;
-        } catch (e) {
-            return "";
-        }
-    };
-    const keyOf = (u) => {
-        try {
-            const x = new URL(u, document.baseURI);
-            if (/^https?:$/.test(x.protocol)) return x.hostname.replace(/^www[.]/, "");
-            if (x.protocol === "blob:") return keyOf(x.pathname);
-            return /^(javascript|about|data):$/.test(x.protocol) ? "" : x.protocol;
-        } catch (e) {
-            return "";
-        }
-    };
-    // "Current page" is always the top-level page, even inside ad iframes.
-    const ao = location.ancestorOrigins;
-    const HOME = keyOf(IS_TOP || !ao || !ao.length ? location.href : ao[ao.length - 1]);
-
-    // ---- Lists (top frame only; subframes ask the top frame) ----
-    const lists = { allow: [], block: [] };
-    const read = async (k) => {
-        const v = await om_get(k);
-        return Array.isArray(v) ? v : JSON.parse(v || "[]");
-    };
-    const load = async () => {
-        for (const k of ["allow", "block"]) {
-            try {
-                lists[k] = await read("nav_" + k);
-            } catch (e) {}
-        }
-    };
-    const loaded = IS_TOP ? load() : Promise.resolve();
-    if (IS_TOP)
-        document.addEventListener("visibilitychange", () => {
-            if (!document.hidden) load();
-        });
-
-    // The longest (most specific) matching entry wins; a tie goes to block.
-    const score = (list, key) =>
-        list.reduce((n, d) => ((key === d || key.endsWith("." + d)) && d.length > n ? d.length : n), 0);
-    const verdict = (key) => {
-        const a = score(lists.allow, key),
-            b = score(lists.block, key);
-        return a === b ? (a ? "block" : null) : a > b ? "allow" : "block";
-    };
-    const save = async (kind, key) => {
-        const other = kind === "allow" ? "block" : "allow";
-        lists[other] = lists[other].filter((d) => d !== key);
-        if (!lists[kind].includes(key)) lists[kind].push(key);
-        try {
-            await om_set("nav_" + kind, JSON.stringify(lists[kind]));
-            await om_set("nav_" + other, JSON.stringify(lists[other]));
-        } catch (e) {}
+    const tones = {
+        allow: { color: "--om_green", bg: "--om_green_bg" },
+        block: { color: "--om_red", bg: "--om_red_bg" },
     };
 
-    // ---- Prompt UI (top frame only, in a shadow root so page CSS/JS can't touch it) ----
-    let host, overlay, urlEl, pending;
-    const CSS = [
-        "#ng{--bg:#fff;--fg:#1a1a1a;--mu:#6b6b70;--fi:#f1f1f4;--ac:#dde1e6;--af:#1f2328;--hd:#d4d4d8;--al:#2e7d55;--bl:#b5524c;position:fixed;inset:0;z-index:2147483647;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.35);font:13px system-ui,sans-serif}",
-        "@media(prefers-color-scheme:dark){#ng{--bg:#1e1e21;--fg:#f2f2f4;--mu:#9a9aa2;--fi:#2a2a2e;--ac:#3a414a;--af:#e6e9ee;--hd:#4a4a50;--al:#6fc48f;--bl:#d98a85}}",
-        "#ng.open{display:flex}",
-        "#ng>div{box-sizing:border-box;width:100%;max-width:480px;padding:8px 16px calc(16px + env(safe-area-inset-bottom,0px));background:var(--bg);color:var(--fg);border-radius:24px 24px 0 0;transform:translateY(100%);transition:transform .15s ease-out}",
-        "#ng.open>div{transform:none}",
-        "#ng>div:before{content:'';display:block;width:36px;height:4px;margin:0 auto 14px;border-radius:2px;background:var(--hd)}",
-        "@media(min-width:600px){#ng{align-items:center}#ng>div{border-radius:24px}}",
-        "#ng button{margin:0;border:0;font:inherit;font-weight:600;text-transform:uppercase;letter-spacing:.05em;cursor:pointer;-webkit-tap-highlight-color:transparent}",
-        "#ng button:active{opacity:.7}",
-        "#ng-minor{display:flex;justify-content:space-between;margin-bottom:12px}",
-        "#ng-minor button{min-height:32px;padding:0 14px;border-radius:16px;font-size:12px}",
-        "#ng [data-c=block]{color:var(--bl);background:color-mix(in srgb,var(--bl) 12%,transparent)}",
-        "#ng [data-c=allow]{color:var(--al);background:color-mix(in srgb,var(--al) 12%,transparent)}",
-        "#ng-url{box-sizing:border-box;margin-bottom:16px;padding:12px 14px;max-height:64px;overflow-y:auto;border-radius:14px;background:var(--fi);color:var(--mu);line-height:1.4;overflow-wrap:anywhere}",
-        "#ng-main button{width:100%;min-height:52px;border-radius:16px;font-size:15px;background:var(--ac);color:var(--af)}",
-    ].join("");
-
-    const build = () => {
-        host = document.createElement("div");
-        host.style.cssText = "all:initial";
-        const root = host.attachShadow({ mode: "open" });
-        root.innerHTML =
-            "<style>" +
-            CSS +
-            "</style><div id=ng><div role=dialog aria-modal=true>" +
-            "<div id=ng-minor><button data-c=block>Block</button><button data-c=allow>Allow</button></div>" +
-            "<div id=ng-url></div>" +
-            "<div id=ng-main><button data-c=go>Go to website</button></div></div></div>";
-        overlay = root.getElementById("ng");
-        urlEl = root.getElementById("ng-url");
-        document.documentElement.append(host);
-    };
-    // At document start there is no <html> yet, so wait for it.
-    const whenRoot = (fn) => {
-        if (document.documentElement) return fn();
-        const mo = new MutationObserver(() => {
-            if (document.documentElement) {
-                mo.disconnect();
-                fn();
-            }
-        });
-        mo.observe(document, { childList: true });
-    };
-    const uiReady = IS_TOP
-        ? new Promise((res) =>
-              whenRoot(() => {
-                  build();
-                  res();
-              }),
-          )
-        : null;
-
-    const done = (c) => {
-        if (!c) return;
-        overlay.classList.remove("open");
-        const r = pending;
-        pending = null;
-        if (r) r(c);
-    };
-    const show = async (url) => {
-        await uiReady;
-        if (!host.isConnected) document.documentElement.append(host); // survives document.open()
-        if (pending) done("close");
-        urlEl.textContent = url;
-        urlEl.scrollTop = 0;
-        overlay.classList.add("open");
-        return new Promise((r) => {
-            pending = r;
+    const tint = (el, key) => {
+        const { color, bg } = tones[key];
+        Object.assign(el.style, {
+            color: `var(${color})`,
+            borderColor: `var(${color})`,
+            background: `var(${bg})`,
         });
     };
 
-    // ---- Decisions: one prompt at a time, max 5 waiting ----
-    const cool = new Map();
-    let chain = Promise.resolve(),
-        queued = 0;
-    const decide = (url) => {
-        const key = keyOf(url);
-        if (queued >= 5) return Promise.resolve("close");
-        queued++;
-        const job = chain
-            .then(async () => {
-                await loaded;
-                const v = verdict(key);
-                if (v) return v === "allow" ? "go" : "block";
-                if (cool.get(key) > Date.now()) return "close";
-                const c = await show(url);
-                if (c === "allow" || c === "block") await save(c, key);
-                if (c === "close") cool.set(key, Date.now() + 3000);
-                return c === "allow" ? "go" : c;
-            })
-            .finally(() => {
-                queued--;
-            });
-        chain = job.catch(() => {});
-        return job;
+    const is_outside = (dialog, e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     };
 
-    // Subframes relay to the top frame over a private MessageChannel.
-    const relay = (url) =>
+    const ask_user = (target_url) =>
         new Promise((resolve) => {
-            const ch = new MessageChannel();
-            ch.port1.onmessage = (e) => resolve(e.data);
-            setTimeout(() => resolve("close"), 120000);
-            window.top.postMessage({ [TAG]: url }, "*", [ch.port2]);
+            style.isConnected || document.documentElement.append(style);
+            const dialog = make("dialog", "om_sheet");
+            const row = make("div", "om_row");
+            const allow_button = make("button", "om_btn", "Allow");
+            const block_button = make("button", "om_btn", "Block");
+            tint(allow_button, "allow");
+            tint(block_button, "block");
+            const url_box = make("div", "om_url", target_url);
+            const go_button = make("button", "om_btn om_go", "Go to Website");
+
+            row.append(allow_button, block_button);
+            dialog.append(row, url_box, go_button);
+            document.documentElement.append(dialog);
+
+            const finish = (result) => {
+                dialog.close();
+                dialog.remove();
+                resolve(result);
+            };
+
+            allow_button.onclick = () => finish("allow");
+            block_button.onclick = () => finish("block");
+            go_button.onclick = () => finish("go");
+            dialog.oncancel = (e) => {
+                e.preventDefault();
+                finish(null);
+            };
+            dialog.onclick = (e) => {
+                if (is_outside(dialog, e)) finish(null);
+            };
+
+            dialog.showModal();
         });
-    if (IS_TOP) {
-        addEventListener(
-            "message",
+
+    const KEY = "om_domains";
+    const lists = { allowed: new Set(), blocked: new Set() };
+    const pick = { allow: ["allowed", "blocked"], block: ["blocked", "allowed"] };
+    const snoozed = new Map();
+    const is_top = window === window.top;
+    let loaded = false;
+    let bypass_key = null;
+    let prompting = false;
+
+    const ready = OM.storage
+        .get(KEY, {})
+        .then((saved) => {
+            for (const name in lists) lists[name] = new Set(saved?.[name] ?? []);
+        })
+        .catch(() => {})
+        .finally(() => {
+            loaded = true;
+        });
+
+    const save = () => OM.storage.set(KEY, { allowed: [...lists.allowed], blocked: [...lists.blocked] });
+
+    const remember = (key, add, drop) => {
+        lists[add].add(key);
+        lists[drop].delete(key);
+        save();
+    };
+
+    const parse = (u) => {
+        try {
+            return new URL(u, location.href);
+        } catch {
+            return null;
+        }
+    };
+
+    const key_of = (u) => {
+        const url = parse(u);
+        if (!url || url.protocol === "javascript:") return null;
+        if (url.protocol === "blob:") return key_of(url.pathname);
+        return url.hostname.replace(/^www\./, "") || url.protocol;
+    };
+
+    const self_key = key_of(location.href);
+
+    const original_open = window.open;
+    const original_submit = HTMLFormElement.prototype.submit;
+    const original_click = HTMLAnchorElement.prototype.click;
+    const original_dispatch = EventTarget.prototype.dispatchEvent;
+    const original_frame = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+
+    const resume = (url, run) => {
+        bypass_key = key_of(url);
+        setTimeout(() => {
+            bypass_key = null;
+        }, 1000);
+        run(url);
+    };
+
+    const guard = (url, run) => {
+        const key = key_of(url);
+        if (key === null || key === self_key || key === bypass_key) return false;
+        if (!loaded) {
+            ready.then(() => guard(url, run) || resume(url, run));
+            return true;
+        }
+        if (lists.allowed.has(key)) return false;
+        if (lists.blocked.has(key) || prompting || !is_top || snoozed.get(key) > Date.now()) return true;
+
+        prompting = true;
+        ask_user(url).then((choice) => {
+            prompting = false;
+            if (pick[choice]) remember(key, ...pick[choice]);
+            if (choice === "allow" || choice === "go") resume(url, run);
+            if (choice === null) snoozed.set(key, Date.now() + 5000);
+        });
+        return true;
+    };
+
+    const go_here = (url) => {
+        location.href = url;
+    };
+
+    const guard_anchor = (a) => {
+        const target = a.target || document.querySelector("base[target]")?.target || "_self";
+        return guard(a.href, (u) => (target === "_self" ? go_here(u) : original_open.call(window, u, target)));
+    };
+
+    const guard_form = (form, submitter) => {
+        const action = submitter?.getAttribute("formaction") ?? form.getAttribute("action") ?? "";
+        return guard(parse(action)?.href, () => original_submit.call(form));
+    };
+
+    window.navigation?.addEventListener("navigate", (e) => {
+        if (e.cancelable && e.navigationType !== "traverse" && guard(e.destination.url, go_here)) e.preventDefault();
+    });
+
+    for (const type of ["click", "auxclick"]) {
+        window.addEventListener(
+            type,
             (e) => {
-                const url = e.data && e.data[TAG];
-                if (typeof url !== "string" || e.source === window || !e.ports[0]) return;
-                e.stopImmediatePropagation(); // page scripts never see our messages
-                decide(url).then((c) => e.ports[0].postMessage(c));
+                const a = e.composedPath().find((n) => n.matches?.("a[href], area[href]"));
+                if (a && guard_anchor(a)) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                }
             },
             true,
         );
     }
-    const ask = IS_TOP ? decide : relay;
 
-    // ---- The gate: true = proceed now; false = blocked or pending (act runs if approved) ----
-    const approved = new Map(),
-        asking = new Set();
-    const gate = (url, act) => {
-        const full = abs(url),
-            key = keyOf(full);
-        if (!key || key === HOME) return true;
-        if (approved.get(key) > Date.now()) return true;
-        const v = IS_TOP ? verdict(key) : null;
-        if (v) return v === "allow";
-        if (asking.has(key)) return false; // already asking about this host: drop duplicates
-        asking.add(key);
-        ask(full)
-            .catch(() => "close")
-            .then((c) => {
-                asking.delete(key);
-                if (c === "go") {
-                    approved.set(key, Date.now() + 2000);
-                    act();
-                }
-            });
-        return false;
-    };
-
-    // ---- Hooks ----
-    const linkURL = (n) => {
-        if (!(n instanceof Element) || !/^(a|area)$/i.test(n.localName) || !n.hasAttribute("href")) return "";
-        const h = n.href;
-        return typeof h === "string" ? h : h.baseVal;
-    };
-
-    // window.open: popups and popunders.
-    window.open = function open(url, ...rest) {
-        const u = url == null ? "" : String(url);
-        if (!u || /^(about:blank|javascript:)/i.test(u)) {
-            return BLOCK_BLANK ? null : nativeOpen.call(window, url, ...rest);
-        }
-        const go = () => nativeOpen.call(window, url, ...rest);
-        return gate(u, go) ? go() : null;
-    };
-
-    // Programmatic clicks on detached links never reach window listeners, so hook them too.
-    HTMLElement.prototype.click = function click() {
-        const url = linkURL(this);
-        if (url && !gate(url, () => nativeClick.call(this))) return;
-        nativeClick.call(this);
-    };
-    EventTarget.prototype.dispatchEvent = function dispatchEvent(ev) {
-        const url = ev && ev.type === "click" ? linkURL(this) : "";
-        if (url && !gate(url, () => nativeDispatch.call(this, ev))) return false;
-        return nativeDispatch.call(this, ev);
-    };
-
-    // form.submit() fires no submit event, so hook it directly.
-    HTMLFormElement.prototype.submit = function submit() {
-        const f = this;
-        const go = () => nativeSubmit.call(f);
-        if (gate(formAction.call(f), go)) go();
-    };
-
-    // Real and synthetic link clicks (capture phase, registered first, so we run before page handlers).
-    const onLink = (e) => {
-        const a = e.composedPath().find((n) => linkURL(n));
-        if (!a) return;
-        const url = linkURL(a);
-        const act = () => (e.type === "auxclick" ? nativeOpen.call(window, url, "_blank") : nativeClick.call(a));
-        if (!gate(url, act)) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-        }
-    };
-    addEventListener(
-        "click",
-        (e) => {
-            const path = e.composedPath();
-            if (host && path.includes(host)) {
-                // taps on our own prompt
-                e.stopImmediatePropagation();
-                const t = path[0];
-                done((t.dataset && t.dataset.c) || (t === overlay ? "close" : ""));
-            } else {
-                onLink(e);
-            }
-        },
-        true,
-    );
-    addEventListener(
-        "auxclick",
-        (e) => {
-            if (e.button === 1) onLink(e);
-        },
-        true,
-    );
-    addEventListener(
-        "keydown",
-        (e) => {
-            if (e.key === "Escape" && overlay && overlay.classList.contains("open")) done("close");
-        },
-        true,
-    );
-
-    // Form submits, including the submitter's formaction.
-    addEventListener(
+    window.addEventListener(
         "submit",
         (e) => {
-            const f = e.target;
-            if (!(f instanceof HTMLFormElement)) return;
-            const url = (e.submitter && e.submitter.formAction) || formAction.call(f);
-            if (!gate(url, () => nativeRequestSubmit.call(f, e.submitter || undefined))) {
+            if (guard_form(e.target, e.submitter)) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
             }
@@ -310,15 +261,44 @@
         true,
     );
 
-    // Catch-all: location.href / assign / replace, meta refresh, and anything else that
-    // navigates this frame. Location can't be patched, so this uses the Navigation API.
-    if (window.navigation) {
-        navigation.addEventListener("navigate", (e) => {
-            if (!e.cancelable || e.hashChange || e.navigationType === "traverse" || e.navigationType === "reload")
-                return;
-            const url = e.destination.url;
-            const act = () => (e.navigationType === "replace" ? location.replace(url) : location.assign(url));
-            if (!gate(url, act)) e.preventDefault();
-        });
-    }
+    HTMLAnchorElement.prototype.click = function () {
+        return guard_anchor(this) ? undefined : original_click.call(this);
+    };
+
+    EventTarget.prototype.dispatchEvent = function (e) {
+        return e.type === "click" && this instanceof HTMLAnchorElement && guard_anchor(this) ? false : original_dispatch.call(this, e);
+    };
+
+    HTMLFormElement.prototype.submit = function () {
+        return guard_form(this) ? undefined : original_submit.call(this);
+    };
+
+    const open_guard = (u, ...rest) => {
+        const url = u ? parse(u)?.href : "about:blank";
+        const run = () => original_open.call(window, u, ...rest);
+        return url && guard(url, run) ? null : run();
+    };
+
+    Object.defineProperty(window, "open", { value: open_guard, writable: false, configurable: false });
+
+    Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
+        ...original_frame,
+        get() {
+            const w = original_frame.get.call(this);
+            try {
+                w.open = open_guard;
+            } catch {}
+            return w;
+        },
+    });
+
+    new MutationObserver((records) => {
+        for (const { addedNodes } of records) {
+            for (const node of addedNodes) {
+                const meta = node.matches?.("meta[http-equiv=refresh i]") ? node : node.querySelector?.("meta[http-equiv=refresh i]");
+                const url = meta?.content.match(/url\s*=\s*['"]?([^'"]+)/i)?.[1];
+                if (url && guard(url, go_here)) meta.remove();
+            }
+        }
+    }).observe(document, { childList: true, subtree: true });
 })();

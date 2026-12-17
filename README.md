@@ -1,2 +1,3 @@
 # OperaMonkey
-Magisk Module For Basic TamperMonkey UserScript on Opera Browser.
+
+Magisk Module For UserScript on Opera Browser
