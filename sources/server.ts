@@ -9,6 +9,7 @@ import util from "node:util";
 
 import WebSocket from "ws";
 import Winston from "winston";
+import ESBuild from "esbuild";
 
 // CONFIG
 const cdp_socket_path = String.fromCharCode(0) + "com.opera.browser.devtools";
@@ -75,8 +76,19 @@ const delete_data = async (key: string, sync_to_file = true) => {
 };
 
 const scripts = await (async () => {
-    const file_names = (await fs.readdir(script_folder)).filter((file) => file.endsWith(".js")).sort((a, b) => a.localeCompare(b));
-    return Promise.all(file_names.map((name) => read_file(path.join(script_folder, name))));
+    const file_names = (await fs.readdir(script_folder))
+        .filter((file_name) => file_name.endsWith(".js") || file_name.endsWith(".ts"))
+        .sort((str_1, str_2) => str_1.localeCompare(str_2));
+    const scripts: string[] = [];
+    for (const file_name of file_names) {
+        const source = (await read_file(path.join(script_folder, file_name))) as string;
+        if (file_name.endsWith(".js")) scripts.push(source);
+        else if (file_name.endsWith(".ts")) {
+            const transform_result = await ESBuild.transform(source, { loader: "ts", target: "esnext", sourcefile: file_name });
+            scripts.push(transform_result.code);
+        } else throw new Error(`Unknown File Type ? [${file_name}]`);
+    }
+    return scripts;
 })();
 
 const zero_padding = (number: number, length = 2) => String(number).padStart(length, "0");
