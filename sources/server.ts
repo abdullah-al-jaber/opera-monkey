@@ -150,6 +150,65 @@ const ws_url_handler = async (ws_url: string) => {
         },
     };
 
+    const actions = {
+        "storage.keys": async () => await storage_keys(),
+        "storage.gets": async (args: { entries: Record<string, unknown> }) =>
+            Object.fromEntries(await Promise.all(Object.entries(args.entries).map(async ([key, value]) => [key, await storage_get(key, value)]))),
+        "storage.sets": async (args: { entries: Record<string, unknown> }) => {
+            for (const [key, value] of Object.entries(args.entries)) await storage_set(key, value);
+        },
+        "storage.removes": async (args: { keys: string[] }) => {
+            for (const key of args.keys) await delete_data(key);
+        },
+        "http.request": async (args: {
+            request_url: string;
+            method?: string;
+            headers?: Record<string, string>;
+            body?: string;
+            timeout_ms?: number;
+            as?: "text" | "base64";
+        }) => {
+            const response = await fetch(args.request_url, {
+                method: args.method ?? "GET",
+                headers: args.headers,
+                body: args.body,
+                signal: args.timeout_ms ? AbortSignal.timeout(args.timeout_ms) : undefined,
+            });
+            return {
+                status: response.status,
+                status_text: response.statusText,
+                headers: Object.fromEntries(response.headers.entries()),
+                body: args.as === "base64" ? Buffer.from(await response.arrayBuffer()).toString("base64") : await response.text(),
+                response_url: response.url,
+            };
+        },
+        "cookies.list": async (args: { url?: string; name?: string }, session_id: string): Promise<any[]> => {
+            const cdp_call_response = await cdp_manager.call("Network.getCookies", args.url ? { urls: [args.url] } : {}, session_id);
+            return (cdp_call_response.cookies as any[])
+                .filter((cookie) => !args.name || cookie.name === args.name)
+                .map(({ name, value, domain, path, secure, httpOnly }) => ({
+                    name,
+                    value,
+                    domain,
+                    path,
+                    secure,
+                    http_only: httpOnly,
+                }));
+        },
+        "cookies.set": async (
+            args: { url: string; name: string; value: string; path?: string; expires?: number },
+            session_id: string,
+        ): Promise<void> => {
+            const cdp_call_response = await cdp_manager.call("Network.setCookie", args, session_id);
+            if (cdp_call_response.success == false) throw new Error("Cookie Set Failed !");
+        },
+        "cookies.remove": async (args: { url: string; name: string }, session_id: string): Promise<void> => {
+            if ((await actions["cookies.list"](args, session_id)).length != 0) {
+                await cdp_manager.call("Network.deleteCookies", { url: args.url, name: args.name }, session_id);
+            }
+        },
+    } satisfies Record<string, (args: any, session_id: string) => Promise<unknown>>;
+
     websocket.on("open", async () => {
         log.info(`WEBSOCKET OPEN [${ws_url}]`);
         cdp_manager.event(
@@ -157,72 +216,11 @@ const ws_url_handler = async (ws_url: string) => {
             async (cdp_event_response: { name: string; payload: string; executionContextId: number; sessionId: string }) => {
                 if (cdp_event_response.name == "om_bridge") {
                     const message: { id: number; action: string; args: any } = JSON.parse(cdp_event_response.payload);
-                    const actions = {
-                        "storage.keys": async () => await storage_keys(),
-                        "storage.gets": async (args: { entries: Record<string, unknown> }) =>
-                            Object.fromEntries(
-                                await Promise.all(Object.entries(args.entries).map(async ([key, value]) => [key, await storage_get(key, value)])),
-                            ),
-                        "storage.sets": async (args: { entries: Record<string, unknown> }) => {
-                            for (const [key, value] of Object.entries(args.entries)) await storage_set(key, value);
-                        },
-                        "storage.removes": async (args: { keys: string[] }) => {
-                            for (const key of args.keys) await delete_data(key);
-                        },
-                        "http.request": async (args: {
-                            request_url: string;
-                            method?: string;
-                            headers?: Record<string, string>;
-                            body?: string;
-                            timeout_ms?: number;
-                            as?: "text" | "base64";
-                        }) => {
-                            const response = await fetch(args.request_url, {
-                                method: args.method ?? "GET",
-                                headers: args.headers,
-                                body: args.body,
-                                signal: args.timeout_ms ? AbortSignal.timeout(args.timeout_ms) : undefined,
-                            });
-                            return {
-                                status: response.status,
-                                status_text: response.statusText,
-                                headers: Object.fromEntries(response.headers.entries()),
-                                body: args.as === "base64" ? Buffer.from(await response.arrayBuffer()).toString("base64") : await response.text(),
-                                response_url: response.url,
-                            };
-                        },
-                        "cookies.list": async (args: { url?: string; name?: string }): Promise<any[]> => {
-                            const cdp_call_response = await cdp_manager.call(
-                                "Network.getCookies",
-                                args.url ? { urls: [args.url] } : {},
-                                cdp_event_response.sessionId,
-                            );
-                            return (cdp_call_response.cookies as any[])
-                                .filter((cookie) => !args.name || cookie.name === args.name)
-                                .map(({ name, value, domain, path, secure, httpOnly }) => ({
-                                    name,
-                                    value,
-                                    domain,
-                                    path,
-                                    secure,
-                                    http_only: httpOnly,
-                                }));
-                        },
-                        "cookies.set": async (args: { url: string; name: string; value: string; path?: string; expires?: number }): Promise<void> => {
-                            const cdp_call_response = await cdp_manager.call("Network.setCookie", args, cdp_event_response.sessionId);
-                            if (cdp_call_response.success == false) throw new Error("Cookie Set Failed !");
-                        },
-                        "cookies.remove": async (args: { url: string; name: string }): Promise<void> => {
-                            if ((await actions["cookies.list"](args)).length != 0) {
-                                await cdp_manager.call("Network.deleteCookies", { url: args.url, name: args.name }, cdp_event_response.sessionId);
-                            }
-                        },
-                    };
                     if (Object.hasOwn(actions, message.action)) {
                         const response: { id: number; result?: unknown; error?: string } = { id: message.id };
                         try {
-                            const action = actions[message.action as keyof typeof actions] as (args: any) => Promise<unknown>;
-                            response.result = await action(message.args ?? {});
+                            const action = actions[message.action as keyof typeof actions];
+                            response.result = await action(message.args ?? {}, cdp_event_response.sessionId);
                         } catch (error) {
                             response.error = String(error);
                         }
@@ -247,6 +245,7 @@ const ws_url_handler = async (ws_url: string) => {
                 await cdp_manager.call("Runtime.enable", {}, session_id);
                 await cdp_manager.call("Runtime.addBinding", { name: "om_bridge" }, session_id);
                 await cdp_manager.call("Page.enable", {}, session_id);
+                await cdp_manager.call("Page.setBypassCSP", { enabled: true }, session_id);
                 for (const script of scripts) await cdp_manager.call("Page.addScriptToEvaluateOnNewDocument", { source: script }, session_id);
             }
         });
