@@ -1,4 +1,4 @@
-[2026-12-18 20:08:40] [ERROR] ! LOGCAT SPAWN ERROR ! Error: spawn logcat ENOENT
+[2026-12-18 22:27:46] [ERROR] ! LOGCAT SPAWN ERROR ! Error: spawn logcat ENOENT
     at ChildProcess._handle.onexit (node:internal/child_process:287:19)
     at onErrorNT (node:internal/child_process:525:16)
     at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
@@ -10,7 +10,7 @@
     '-b',
     'events',
     '-T',
-    '12-18 20:08:40.135',
+    '12-18 22:27:46.170',
     'am_proc_start:I',
     '*:S'
   ]

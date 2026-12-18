@@ -1,5 +1,5 @@
 {
-    "include": ["server.ts"],
+    "include": ["server.ts", "script_folder"],
     "compilerOptions": {
         "module": "esnext",
         "moduleResolution": "bundler",
