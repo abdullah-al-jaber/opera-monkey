@@ -30,6 +30,7 @@ const logger = Winston.createLogger({
     ),
     transports: [new Winston.transports.File({ filename: log_file, options: { flags: "w" } }), new Winston.transports.Console()],
 });
+const _void = () => {};
 const log = {
     info: (...args: unknown[]) => logger.info(util.format(...args)),
     warn: (...args: unknown[]) => logger.warn(util.format(...args)),
@@ -69,10 +70,8 @@ const storage_set = async (key: string, value: unknown, sync_to_file = true) => 
     if (sync_to_file) await write_file(data_file, JSON.stringify(data, null, 4));
 };
 const delete_data = async (key: string, sync_to_file = true) => {
-    if (key in data) {
-        delete data[key];
-        if (sync_to_file) await write_file(data_file, JSON.stringify(data, null, 4));
-    }
+    delete data[key];
+    if (sync_to_file) await write_file(data_file, JSON.stringify(data, null, 4));
 };
 
 const scripts = await (async () => {
@@ -82,11 +81,11 @@ const scripts = await (async () => {
     const scripts: string[] = [];
     for (const file_name of file_names) {
         const source = (await read_file(path.join(script_folder, file_name))) as string;
+        const compile = async (source: string, file_name: string) =>
+            (await ESBuild.transform(source, { loader: "ts", target: "esnext", sourcefile: file_name })).code;
         if (file_name.endsWith(".js")) scripts.push(source);
-        else if (file_name.endsWith(".ts")) {
-            const transform_result = await ESBuild.transform(source, { loader: "ts", target: "esnext", sourcefile: file_name });
-            scripts.push(transform_result.code);
-        } else throw new Error(`Unknown File Type ? [${file_name}]`);
+        else if (file_name.endsWith(".ts")) scripts.push(await compile(source, file_name));
+        else throw new Error(`Unknown File Type ? [${file_name}]`);
     }
     return scripts;
 })();
@@ -126,7 +125,7 @@ const opera_handler = async (attempt = 0) => {
                     }
                     const response_body = await response.toArray();
                     const web_socket_url = JSON.parse(Buffer.concat(response_body).toString()).webSocketDebuggerUrl;
-                    if (typeof web_socket_url !== "string") throw new Error("WS URL - UNKNOWN TYPE !");
+                    if (typeof web_socket_url != "string") throw new Error("WS URL - UNKNOWN TYPE !");
                     resolve(web_socket_url);
                 } catch (error) {
                     reject(error);
@@ -211,13 +210,12 @@ const ws_url_handler = async (ws_url: string) => {
             args: { url: string; name: string; value: string; path?: string; expires?: number },
             session_id: string,
         ): Promise<void> => {
-            const cdp_call_response = await cdp_manager.call("Network.setCookie", args, session_id);
-            if (cdp_call_response.success == false) throw new Error("Cookie Set Failed !");
+            const cdp_call_response: { success: boolean } = await cdp_manager.call("Network.setCookie", args, session_id);
+            if (!cdp_call_response.success) throw new Error("Cookie Set Failed !");
         },
         "cookies.remove": async (args: { url: string; name: string }, session_id: string): Promise<void> => {
-            if ((await actions["cookies.list"](args, session_id)).length != 0) {
+            if ((await actions["cookies.list"](args, session_id)).length != 0)
                 await cdp_manager.call("Network.deleteCookies", { url: args.url, name: args.name }, session_id);
-            }
         },
     } satisfies Record<string, (args: any, session_id: string) => Promise<unknown>>;
 
@@ -226,40 +224,35 @@ const ws_url_handler = async (ws_url: string) => {
         cdp_manager.event(
             "Runtime.bindingCalled",
             async (cdp_event_response: { name: string; payload: string; executionContextId: number; sessionId: string }) => {
-                if (cdp_event_response.name == "om_bridge") {
-                    const message: { id: number; action: string; args: any } = JSON.parse(cdp_event_response.payload);
-                    if (Object.hasOwn(actions, message.action)) {
-                        const response: { id: number; result?: unknown; error?: string } = { id: message.id };
-                        try {
-                            const action = actions[message.action as keyof typeof actions];
-                            response.result = await action(message.args ?? {}, cdp_event_response.sessionId);
-                        } catch (error) {
-                            response.error = String(error);
-                        }
-                        await cdp_manager
-                            .call(
-                                "Runtime.evaluate",
-                                { expression: `window.om_resolve(${JSON.stringify(response)})`, contextId: cdp_event_response.executionContextId },
-                                cdp_event_response.sessionId,
-                            )
-                            .catch((error) => log.warn("Runtime Binding: Response Failed !", error));
-                    } else {
-                        log.warn(`Runtime Binding: Unknown Action [${message.action}]`);
-                    }
+                if (cdp_event_response.name != "om_bridge") return _void();
+                const message: { id: number; action: string; args: any } = JSON.parse(cdp_event_response.payload);
+                if (!Object.hasOwn(actions, message.action)) return log.warn(`Runtime Binding: Unknown Action [${message.action}]`);
+                const response: { id: number; result?: unknown; error?: string } = { id: message.id };
+                try {
+                    const action = actions[message.action as keyof typeof actions];
+                    response.result = await action(message.args ?? {}, cdp_event_response.sessionId);
+                } catch (error) {
+                    response.error = String(error);
                 }
+                await cdp_manager
+                    .call(
+                        "Runtime.evaluate",
+                        { expression: `window.om_resolve(${JSON.stringify(response)})`, contextId: cdp_event_response.executionContextId },
+                        cdp_event_response.sessionId,
+                    )
+                    .catch((error) => log.warn("Runtime Binding: Response Failed !", error));
             },
         );
         cdp_manager.event("Target.targetCreated", async (cdp_event_response: { targetInfo: { type: string; targetId: string } }) => {
-            if (cdp_event_response.targetInfo.type === "page") {
-                const session_id: string = (
-                    await cdp_manager.call("Target.attachToTarget", { targetId: cdp_event_response.targetInfo.targetId, flatten: true })
-                ).sessionId;
-                await cdp_manager.call("Runtime.enable", {}, session_id);
-                await cdp_manager.call("Runtime.addBinding", { name: "om_bridge" }, session_id);
-                await cdp_manager.call("Page.enable", {}, session_id);
-                await cdp_manager.call("Page.setBypassCSP", { enabled: true }, session_id);
-                for (const script of scripts) await cdp_manager.call("Page.addScriptToEvaluateOnNewDocument", { source: script }, session_id);
-            }
+            if (cdp_event_response.targetInfo.type != "page") return _void();
+            const session_id: string = (
+                await cdp_manager.call("Target.attachToTarget", { targetId: cdp_event_response.targetInfo.targetId, flatten: true })
+            ).sessionId;
+            await cdp_manager.call("Runtime.enable", {}, session_id);
+            await cdp_manager.call("Runtime.addBinding", { name: "om_bridge" }, session_id);
+            await cdp_manager.call("Page.enable", {}, session_id);
+            await cdp_manager.call("Page.setBypassCSP", { enabled: true }, session_id);
+            for (const script of scripts) await cdp_manager.call("Page.addScriptToEvaluateOnNewDocument", { source: script }, session_id);
         });
         await cdp_manager.call("Target.setDiscoverTargets", { discover: true });
     });

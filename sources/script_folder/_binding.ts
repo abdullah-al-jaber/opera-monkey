@@ -39,9 +39,9 @@ type OM_Methods = {
 interface OM_API {
     readonly storage: {
         readonly keys: () => Promise<string[]>;
-        readonly get: (entries: OM_Entries) => Promise<OM_Entries>;
-        readonly set: (entries: OM_Entries) => Promise<void>;
-        readonly remove: (keys: string[]) => Promise<void>;
+        readonly gets: <Defaults extends OM_Entries>(defaults: Defaults) => Promise<Defaults>;
+        readonly sets: (entries: OM_Entries) => Promise<void>;
+        readonly removes: (keys: string[]) => Promise<void>;
     };
     readonly http: {
         readonly request: (request_url: string, options?: OM_Http_Options) => Promise<OM_Http_Response>;
@@ -87,9 +87,10 @@ declare const OM: OM_API;
 
         const storage: OM_API["storage"] = {
             keys: async () => call("storage.keys"),
-            get: async (entries) => call("storage.gets", { entries }),
-            set: async (entries) => call("storage.sets", { entries }),
-            remove: async (keys) => call("storage.removes", { keys }),
+            gets: async <Defaults extends OM_Entries>(defaults: Defaults): Promise<Defaults> =>
+                (await call("storage.gets", { entries: defaults })) as Defaults,
+            sets: async (entries) => call("storage.sets", { entries }),
+            removes: async (keys) => call("storage.removes", { keys }),
         };
 
         const http: OM_API["http"] = {

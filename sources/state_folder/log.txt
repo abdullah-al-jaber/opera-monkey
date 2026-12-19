@@ -1,17 +1,2 @@
-[2026-12-18 22:27:46] [ERROR] ! LOGCAT SPAWN ERROR ! Error: spawn logcat ENOENT
-    at ChildProcess._handle.onexit (node:internal/child_process:287:19)
-    at onErrorNT (node:internal/child_process:525:16)
-    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
-  errno: -2,
-  code: 'ENOENT',
-  syscall: 'spawn logcat',
-  path: 'logcat',
-  spawnargs: [
-    '-b',
-    'events',
-    '-T',
-    '12-18 22:27:46.170',
-    'am_proc_start:I',
-    '*:S'
-  ]
-}
+[2026-12-19 11:22:14] [INFO] ! LOGCAT WATCH - ONLINE !
+[2026-12-19 11:22:21] [INFO] WEBSOCKET OPEN [ws://127.0.0.1:9222/devtools/browser/835adc3c-25ce-4596-bf2b-69bc6654c034]
