@@ -251,6 +251,7 @@ const ws_url_handler = async (ws_url: string) => {
             await cdp_manager.call("Page.enable", {}, session_id);
             await cdp_manager.call("Page.setBypassCSP", { enabled: true }, session_id);
             for (const script of scripts) await cdp_manager.call("Page.addScriptToEvaluateOnNewDocument", { source: script }, session_id);
+            await cdp_manager.call("Page.reload", {}, session_id);
         });
         await cdp_manager.call("Target.setDiscoverTargets", { discover: true });
     });

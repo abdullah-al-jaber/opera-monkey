@@ -108,5 +108,15 @@ declare const OM: OM_API;
             http: Object.freeze(http),
             cookies: Object.freeze(cookies),
         });
+
+        document.addEventListener(
+            "DOMContentLoaded",
+            () => {
+                const original = document.title;
+                document.title = `★ ${original}`;
+                setTimeout(() => (document.title = original), 10_000);
+            },
+            { once: true },
+        );
     }
 })();
