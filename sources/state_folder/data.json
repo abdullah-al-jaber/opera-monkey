@@ -1,0 +1,10 @@
+{
+    "navigation_interceptor": {
+        "allow": [
+            "https://iana.org",
+            "http://www.icann.org",
+            "https://abdullah-al-jaber.github.io"
+        ],
+        "block": []
+    }
+}

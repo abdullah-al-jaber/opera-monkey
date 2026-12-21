@@ -1,0 +1,23 @@
+{
+    "name": "opera-monkey",
+    "version": "1.0.0",
+    "description": "TamperMonkey for Opera Browser. Pain.",
+    "author": "Abdullah Al Jaber",
+    "type": "module",
+    "main": "server.ts",
+    "scripts": {
+        "deploy": "node server.ts"
+    },
+    "dependencies": {
+        "esbuild": "^0.28.2",
+        "winston": "^3.19.0",
+        "ws": "^8.23.2"
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.12",
+        "@types/ws": "^8.18.2"
+    },
+    "allowScripts": {
+        "esbuild@0.28.2": true
+    }
+}
