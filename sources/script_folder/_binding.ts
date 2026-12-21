@@ -112,12 +112,12 @@ declare const OM: OM_API;
         const mark = "★ ";
         const _start = () => {
             if (!document.title.startsWith(mark)) document.title = mark + document.title;
+            window.setTimeout(() => (observer.disconnect(), _stop()), 10000);
         };
         const _stop = () => {
             if (document.title.startsWith(mark)) document.title = document.title.slice(mark.length);
         };
         const observer = new MutationObserver(_start);
         observer.observe(document, { childList: true, subtree: true, characterData: true });
-        window.setTimeout(() => (observer.disconnect(), _stop()), 10_000);
     }
 })();
