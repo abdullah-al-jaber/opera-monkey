@@ -109,15 +109,22 @@ declare const OM: OM_API;
             cookies: Object.freeze(cookies),
         });
 
-        const mark = "★ ";
-        const _start = () => {
-            if (!document.title.startsWith(mark)) document.title = mark + document.title;
-            window.setTimeout(() => (observer.disconnect(), _stop()), 10000);
+        const indicator = {
+            mark: "★ ",
+            timer: undefined as number | undefined,
+            observer: undefined as MutationObserver | undefined,
+            _start: () => {
+                if (!document.title.startsWith(indicator.mark)) document.title = indicator.mark + document.title;
+                indicator.timer ??= window.setTimeout(() => (indicator.observer?.disconnect(), indicator._stop()), 10_000);
+            },
+            _stop: () => {
+                if (document.title.startsWith(indicator.mark)) document.title = document.title.slice(indicator.mark.length);
+            },
+            run: () => {
+                indicator.observer = new MutationObserver(indicator._start);
+                indicator.observer.observe(document, { childList: true, subtree: true, characterData: true });
+            },
         };
-        const _stop = () => {
-            if (document.title.startsWith(mark)) document.title = document.title.slice(mark.length);
-        };
-        const observer = new MutationObserver(_start);
-        observer.observe(document, { childList: true, subtree: true, characterData: true });
+        indicator.run();
     }
 })();
