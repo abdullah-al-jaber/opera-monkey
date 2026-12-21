@@ -125,6 +125,6 @@ declare const OM: OM_API;
                 indicator.observer.observe(document, { childList: true, subtree: true, characterData: true });
             },
         };
-        indicator.run();
+        document.addEventListener("DOMContentLoaded", indicator.run);
     }
 })();
