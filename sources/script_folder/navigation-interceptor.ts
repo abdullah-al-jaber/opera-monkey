@@ -9,7 +9,7 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
     if (typeof window.navigation_interceptor == "string") return _void();
     window.navigation_interceptor = "Let's Go !";
 
-    if (window.self === window.top) {
+    if (window.self == window.top) {
         const _element = <ElementType extends keyof HTMLElementTagNameMap>(
             tag_name: ElementType,
             options: Partial<HTMLElementTagNameMap[ElementType]> = {},
@@ -145,7 +145,7 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
             const value = await prompt_show(event.data.url, event.data.type);
             (event.source as Window).postMessage(
                 { action: "navigation_interceptor_response", id: event.data.id, choice: value },
-                { targetOrigin: event.origin === "null" ? "*" : event.origin },
+                { targetOrigin: event.origin == "null" ? "*" : event.origin },
             );
         };
         window.addEventListener("message", mother_message_handler, true);
@@ -154,8 +154,8 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
         new Promise<Prompt_Choice>((resolve) => {
             const id = crypto.randomUUID();
             const sister_message_handler = (event: MessageEvent) => {
-                if (event.source !== window.top) return _void();
-                if (event.data?.action !== "navigation_interceptor_response" || event.data.id !== id) return _void();
+                if (event.source != window.top) return _void();
+                if (event.data?.action != "navigation_interceptor_response" || event.data.id != id) return _void();
                 window.removeEventListener("message", sister_message_handler, true);
                 resolve(event.data.choice);
             };
@@ -164,20 +164,18 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
         });
 
     const database = (await OM.storage.gets({ navigation_interceptor: { allow: [] as string[], block: [] as string[] } })).navigation_interceptor;
+    const policy = (_url_origin: string) =>
+        window.location.origin == _url_origin || database.allow.includes(_url_origin) ? true : database.block.includes(_url_origin) ? false : null;
     const prompt = async (url: string, type: Prompt_Type): Promise<boolean> => {
         const _url = new URL(url);
         if (type == "cross-domain") {
-            if (window.location.origin == _url.origin) return true;
-            const policy = () => (database.allow.includes(_url.origin) ? true : database.block.includes(_url.origin) ? false : null);
-            if (policy() != null) return policy() as boolean;
             const result = await prompt_ask(url, "cross-domain");
             if (result == "positive") database.allow.push(_url.origin);
             if (result == "negative") database.block.push(_url.origin);
-            if (policy() != null) {
-                await OM.storage.sets({ navigation_interceptor: database });
-                return policy() as boolean;
-            }
-            return result == "neutral";
+            const decision = policy(_url.origin);
+            if (decision == null) return result == "neutral";
+            await OM.storage.sets({ navigation_interceptor: database });
+            return decision;
         }
         if (type == "new-tab") {
             const result = await prompt_ask(url, "new-tab");
@@ -187,10 +185,10 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
     };
 
     const _target_type = (target: string): Prompt_Type | null => {
-        if (target === "_blank") return "new-tab";
-        if (target === "_top") return "cross-domain";
-        if (target === "_parent") return window.parent === window.top ? "cross-domain" : null;
-        if (target === "" || target === "_self" || target === window.name) return window.self === window.top ? "cross-domain" : null;
+        if (target == "_blank") return "new-tab";
+        if (target == "_top") return "cross-domain";
+        if (target == "_parent") return window.parent == window.top ? "cross-domain" : null;
+        if (target == "" || target == "_self" || target == window.name) return window.self == window.top ? "cross-domain" : null;
         if (document.querySelector(`iframe[name="${CSS.escape(target)}"], frame[name="${CSS.escape(target)}"]`) != null) return null;
         return "new-tab";
     };
@@ -198,7 +196,7 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
     const _protocols = ["javascript:", "mailto:", "tel:", "sms:"];
 
     let _link_flag = false;
-    document.addEventListener("click", async (event) => {
+    const on_click = async (event: Event) => {
         if (!(event.target instanceof Element) || _link_flag) return _void();
         const link_element = event
             .composedPath()
@@ -216,55 +214,48 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
             } finally {
                 _link_flag = false;
             }
-    });
-
+    };
     const _native_click = HTMLElement.prototype.click;
-    const _native_dispatch = EventTarget.prototype.dispatchEvent;
-    const _needs_gate = (link: HTMLAnchorElement | HTMLAreaElement): boolean => {
-        const _url = new URL(link.href, window.location.href);
-        return !link.hasAttribute("download") && !_protocols.includes(_url.protocol) && _target_type(link.target) === "new-tab";
+    HTMLAnchorElement.prototype.click = HTMLAreaElement.prototype.click = function (this: HTMLAnchorElement | HTMLAreaElement) {
+        if (!this.isConnected) this.addEventListener("click", on_click, { once: true, capture: true });
+        _native_click.call(this);
     };
-    const _gated_click = function (this: HTMLAnchorElement | HTMLAreaElement): void {
-        if (!_needs_gate(this)) return _native_click.call(this);
-        prompt(new URL(this.href, window.location.href).href, "new-tab").then((result) => {
-            if (result) _native_click.call(this);
-        });
-    };
-    const _gated_dispatch = function (this: EventTarget, event: Event): boolean {
-        const is_link = this instanceof HTMLAnchorElement || this instanceof HTMLAreaElement;
-        if (!is_link || event.type !== "click" || !_needs_gate(this)) return _native_dispatch.call(this, event);
-        prompt(new URL(this.href, window.location.href).href, "new-tab").then((result) => {
-            if (result) _native_dispatch.call(this, event);
-        });
-        return false;
-    };
-    HTMLAnchorElement.prototype.click = _gated_click;
-    HTMLAreaElement.prototype.click = _gated_click;
-    EventTarget.prototype.dispatchEvent = _gated_dispatch;
+    document.addEventListener("click", on_click);
 
     let _form_flag = false;
-    document.addEventListener("submit", async (event) => {
-        if (!(event.target instanceof HTMLFormElement) || _form_flag) return _void();
-        const form_element = event.target;
-        const submitter = (event as SubmitEvent).submitter as HTMLInputElement | HTMLButtonElement | null;
+    const form_check = (form_element: HTMLFormElement, submitter: HTMLInputElement | HTMLButtonElement | null) => {
         const method_text = submitter?.hasAttribute("formmethod") ? submitter.formMethod : form_element.method;
         const action_text = submitter?.hasAttribute("formaction") ? submitter.formAction : form_element.action;
         const target_text = submitter?.hasAttribute("formtarget") ? submitter.formTarget : form_element.target;
         const _url = new URL(action_text, window.location.href);
-        if (_protocols.includes(_url.protocol)) return _void();
+        if (_protocols.includes(_url.protocol)) return null;
         const target_type = _target_type(target_text);
-        if (target_type == null || (method_text !== "post" && target_type !== "new-tab")) return _void();
-        event.preventDefault();
-        if (await prompt(_url.href, target_type)) {
+        if (target_type == null || (method_text != "post" && target_type != "new-tab")) return null;
+        if (policy(_url.origin)) return null;
+        return { url: _url.href, target_type };
+    };
+    const form_resume = async (url: string, target_type: Prompt_Type, resume: () => void) => {
+        if (await prompt(url, target_type))
             try {
-                ((_form_flag = true), form_element.requestSubmit(submitter ?? undefined));
+                ((_form_flag = true), resume());
             } finally {
                 _form_flag = false;
             }
-        }
+    };
+    document.addEventListener("submit", (event) => {
+        if (!(event.target instanceof HTMLFormElement) || _form_flag) return _void();
+        const form_element = event.target;
+        const submitter = (event as SubmitEvent).submitter as HTMLInputElement | HTMLButtonElement | null;
+        const form_result = form_check(form_element, submitter);
+        if (form_result == null) return _void();
+        event.preventDefault();
+        form_resume(form_result.url, form_result.target_type, () => form_element.requestSubmit(submitter ?? undefined));
     });
+    const _native_submit = HTMLFormElement.prototype.submit;
     HTMLFormElement.prototype.submit = function (this: HTMLFormElement) {
-        this.requestSubmit();
+        const form_result = _form_flag ? null : form_check(this, null);
+        if (form_result == null) return _native_submit.call(this);
+        form_resume(form_result.url, form_result.target_type, () => _native_submit.call(this));
     };
 
     const _native_open = window.open.bind(window);
@@ -290,12 +281,11 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
     if (window.self == window.top) {
         let _nav_flag = false;
         navigation.addEventListener("navigate", async (event) => {
-            console.log(event);
-
-            if (_nav_flag || !event.cancelable || event.navigationType === "traverse" || event.navigationType === "reload") return _void();
+            if (_nav_flag || !event.cancelable || event.navigationType == "traverse" || event.navigationType == "reload") return _void();
             if (event.destination.sameDocument || event.formData != null) return _void();
             const _url = new URL(event.destination.url);
             if (_protocols.includes(_url.protocol)) return _void();
+            if (policy(_url.origin)) return _void();
             const _history = event.navigationType;
             event.preventDefault();
             if (await prompt(_url.href, "cross-domain")) {

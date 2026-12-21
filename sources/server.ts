@@ -5,7 +5,6 @@ import fs from "node:fs/promises";
 import timer from "node:timers/promises";
 import path from "node:path";
 import net from "node:net";
-import util from "node:util";
 
 import WebSocket from "ws";
 import Winston from "winston";
@@ -14,7 +13,7 @@ import ESBuild from "esbuild";
 // CONFIG
 const cdp_socket_path = String.fromCharCode(0) + "com.opera.browser.devtools";
 const cdp_check_delay = 1_000;
-const cdp_check_retry = 10;
+const cdp_check_retry = 5;
 
 const state_folder = "./state_folder";
 const script_folder = "./script_folder";
@@ -22,27 +21,30 @@ const script_folder = "./script_folder";
 const log_file = `${state_folder}/log.txt`;
 const data_file = `${state_folder}/data.json`;
 
+const _void = () => {};
 const logger = Winston.createLogger({
     level: "info",
     format: Winston.format.combine(
         Winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
-        Winston.format.printf(({ timestamp, level, message }) => `[${timestamp}] [${level.toUpperCase()}] ${message}`),
+        Winston.format.printf(({ timestamp, level, message, error }) => {
+            level = level.toUpperCase();
+            const texts = String(message)
+                .split(/(?<=!)/)
+                .filter((text) => text.trim() !== "");
+            const err = texts.length > 1 ? texts.pop()!.trim() : "";
+            [message, error] = [texts.join(), err ? `(${err.replace(/^!+|!+$/g, "").toUpperCase()})` : ""];
+            return `[${timestamp}] [${level}] ${message} ${error}`;
+        }),
     ),
     transports: [new Winston.transports.File({ filename: log_file, options: { flags: "w" } }), new Winston.transports.Console()],
 });
-const _void = () => {};
-const log = {
-    info: (...args: unknown[]) => logger.info(util.format(...args)),
-    warn: (...args: unknown[]) => logger.warn(util.format(...args)),
-    error: (...args: unknown[]) => logger.error(util.format(...args)),
-};
 
 const read_file = async (file_path: string): Promise<string | undefined> => {
     try {
         return await fs.readFile(file_path, "utf-8");
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-        log.error("! FILE READ ERROR !", file_path, error);
+        logger.error(`FILE READ ERROR [${file_path}] !`, error);
         throw error;
     }
 };
@@ -51,7 +53,7 @@ const write_file = async (file_path: string, content: string): Promise<void> => 
         await fs.mkdir(path.dirname(file_path), { recursive: true });
         await fs.writeFile(file_path, content, "utf-8");
     } catch (error) {
-        log.error("! FILE WRITE ERROR !", file_path, error);
+        logger.error(`FILE WRITE ERROR [${file_path}] !`, error);
         throw error;
     }
 };
@@ -69,7 +71,7 @@ const storage_set = async (key: string, value: unknown, sync_to_file = true) => 
     data[key] = value;
     if (sync_to_file) await write_file(data_file, JSON.stringify(data, null, 4));
 };
-const delete_data = async (key: string, sync_to_file = true) => {
+const storage_remove = async (key: string, sync_to_file = true) => {
     delete data[key];
     if (sync_to_file) await write_file(data_file, JSON.stringify(data, null, 4));
 };
@@ -85,7 +87,7 @@ const scripts = await (async () => {
             (await ESBuild.transform(source, { loader: "ts", target: "esnext", sourcefile: file_name })).code;
         if (file_name.endsWith(".js")) scripts.push(source);
         else if (file_name.endsWith(".ts")) scripts.push(await compile(source, file_name));
-        else throw new Error(`Unknown File Type ? [${file_name}]`);
+        else throw new Error(`Unknown File Type [${file_name}] !`);
     }
     return scripts;
 })();
@@ -108,37 +110,33 @@ const logcat_watch = () => {
     readline.createInterface({ input: logcat.stdout }).on("line", (line) => {
         if (line.includes(",com.opera.browser,")) opera_handler();
     });
-    logcat.once("spawn", () => log.info("! LOGCAT WATCH - ONLINE !"));
-    logcat.on("error", (error) => log.error("! LOGCAT SPAWN ERROR !", error));
-    logcat.on("exit", () => log.error("! LOGCAT WATCH - OFFLINE !"));
+    logcat.once("spawn", () => logger.info("LOGCAT WATCH - ONLINE !"));
+    logcat.on("error", (error) => logger.error("LOGCAT SPAWN ERROR !", error));
+    logcat.on("exit", () => logger.error("LOGCAT WATCH - OFFLINE !"));
     process.on("exit", () => logcat.kill());
 };
 
-const opera_handler = async (attempt = 0) => {
+const opera_handler = async (attempt = 1) => {
     try {
-        const ws_url: string = await new Promise((resolve, reject) => {
-            http.get({ socketPath: cdp_socket_path, path: "/json/version" }, async (response) => {
-                try {
-                    if (response.statusCode != 200) {
-                        response.resume();
-                        throw new Error(`HTTP ${response.statusCode}`);
-                    }
-                    const response_body = await response.toArray();
-                    const web_socket_url = JSON.parse(Buffer.concat(response_body).toString()).webSocketDebuggerUrl;
-                    if (typeof web_socket_url != "string") throw new Error("WS URL - UNKNOWN TYPE !");
-                    resolve(web_socket_url);
-                } catch (error) {
-                    reject(error);
+        const ws_url = await new Promise<string>((resolve, reject) => {
+            http.get({ socketPath: cdp_socket_path, path: "/json/version" }, (response) => {
+                if (response.statusCode != 200) {
+                    response.resume();
+                    return reject(new Error(`HTTP ${response.statusCode}`));
                 }
+                response
+                    .toArray()
+                    .then((response_body) => {
+                        const web_socket_url = JSON.parse(Buffer.concat(response_body).toString()).webSocketDebuggerUrl;
+                        if (typeof web_socket_url != "string") throw new Error(`WS URL - UNKNOWN TYPE [${typeof web_socket_url}]`);
+                        resolve(web_socket_url);
+                    })
+                    .catch(reject);
             }).on("error", reject);
         });
-        try {
-            await ws_url_handler(ws_url);
-        } catch (error) {
-            return log.error("! WS URL HANDLER FAILED !", error);
-        }
+        await ws_url_handler(ws_url).catch((error) => logger.error("WS URL HANDLER FAILED !", error));
     } catch (error) {
-        if (attempt >= cdp_check_retry - 1) return log.error("! CDP CHECK FAILED !", error);
+        if (attempt >= cdp_check_retry) return logger.error("CDP CHECK FAILED !", error);
         await timer.setTimeout(cdp_check_delay);
         return opera_handler(attempt + 1);
     }
@@ -169,7 +167,7 @@ const ws_url_handler = async (ws_url: string) => {
             for (const [key, value] of Object.entries(args.entries)) await storage_set(key, value);
         },
         "storage.removes": async (args: { keys: string[] }) => {
-            for (const key of args.keys) await delete_data(key);
+            for (const key of args.keys) await storage_remove(key);
         },
         "http.request": async (args: {
             request_url: string;
@@ -220,13 +218,13 @@ const ws_url_handler = async (ws_url: string) => {
     } satisfies Record<string, (args: any, session_id: string) => Promise<unknown>>;
 
     websocket.on("open", async () => {
-        log.info(`WEBSOCKET OPEN [${ws_url}]`);
+        logger.info(`WEBSOCKET OPEN [${ws_url}]`);
         cdp_manager.event(
             "Runtime.bindingCalled",
             async (cdp_event_response: { name: string; payload: string; executionContextId: number; sessionId: string }) => {
                 if (cdp_event_response.name != "om_bridge") return _void();
                 const message: { id: number; action: string; args: any } = JSON.parse(cdp_event_response.payload);
-                if (!Object.hasOwn(actions, message.action)) return log.warn(`Runtime Binding: Unknown Action [${message.action}]`);
+                if (!Object.hasOwn(actions, message.action)) return logger.warn(`Runtime Binding: Unknown Action [${message.action}] !`);
                 const response: { id: number; result?: unknown; error?: string } = { id: message.id };
                 try {
                     const action = actions[message.action as keyof typeof actions];
@@ -240,7 +238,7 @@ const ws_url_handler = async (ws_url: string) => {
                         { expression: `window.om_resolve(${JSON.stringify(response)})`, contextId: cdp_event_response.executionContextId },
                         cdp_event_response.sessionId,
                     )
-                    .catch((error) => log.warn("Runtime Binding: Response Failed !", error));
+                    .catch((error) => logger.warn(`Runtime Binding: Response Failed [${message.action}] !`, error));
             },
         );
         cdp_manager.event("Target.targetCreated", async (cdp_event_response: { targetInfo: { type: string; targetId: string } }) => {
@@ -279,17 +277,17 @@ const ws_url_handler = async (ws_url: string) => {
                 for (const _event of cdp_manager._events.get(message.method)!) await _event({ ...message.params, sessionId: message.sessionId });
             }
         } catch (error) {
-            log.error("WebSocket Massage Handling Failed !", error);
+            logger.error("WebSocket Massage Handling Failed !", error);
         }
     });
 
     websocket.on("close", () => {
-        log.info(`WEBSOCKET CLOSE [${ws_url}]`);
+        logger.info(`WEBSOCKET CLOSE [${ws_url}]`);
         for (const _call of cdp_manager._calls.values()) _call.reject(new Error("WebSocket Closed !"));
         cdp_manager._calls.clear();
     });
 
-    websocket.on("error", (error) => log.error(`WEBSOCKET ERROR [${ws_url}]`, error));
+    websocket.on("error", (error) => logger.error(`WEBSOCKET ERROR [${ws_url}] !`, error));
 };
 
 if (import.meta.main) {

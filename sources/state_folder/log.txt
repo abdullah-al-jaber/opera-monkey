@@ -1,8 +1,3 @@
-[2026-12-20 18:36:38] [INFO] ! LOGCAT WATCH - ONLINE !
-[2026-12-20 18:36:44] [INFO] WEBSOCKET OPEN [ws://localhost:9222/devtools/browser/4b0964e3-bba9-4631-81e3-d562379fbed2]
-[2026-12-20 18:36:52] [INFO] WEBSOCKET CLOSE [ws://localhost:9222/devtools/browser/4b0964e3-bba9-4631-81e3-d562379fbed2]
-[2026-12-20 18:37:01] [INFO] WEBSOCKET OPEN [ws://localhost:9222/devtools/browser/8cd3779b-39d4-4a7e-872e-49eb266f8271]
-[2026-12-20 18:37:05] [INFO] WEBSOCKET CLOSE [ws://localhost:9222/devtools/browser/8cd3779b-39d4-4a7e-872e-49eb266f8271]
-[2026-12-20 18:37:13] [INFO] WEBSOCKET OPEN [ws://localhost:9222/devtools/browser/e81fca02-3104-47e9-8dd3-12bdb8bb5227]
-[2026-12-20 18:37:53] [INFO] WEBSOCKET CLOSE [ws://localhost:9222/devtools/browser/e81fca02-3104-47e9-8dd3-12bdb8bb5227]
-[2026-12-20 18:37:58] [INFO] WEBSOCKET OPEN [ws://localhost:9222/devtools/browser/1ccf4f3a-e7b2-4c17-bb5c-ce4de8fb0d89]
+[2026-12-21 18:33:35] [INFO] LOGCAT WATCH - ONLINE ! 
+[2026-12-21 18:33:39] [INFO] WEBSOCKET OPEN [ws://localhost/devtools/browser/4f469044-e1e5-439b-b263-e6c971badb08] 
+[2026-12-21 18:33:48] [INFO] WEBSOCKET CLOSE [ws://localhost/devtools/browser/4f469044-e1e5-439b-b263-e6c971badb08] 
