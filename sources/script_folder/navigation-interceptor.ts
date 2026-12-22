@@ -96,8 +96,8 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
             const result = new Promise<Prompt_Choice>(async (resolve) => {
                 if (!prompt_dialog.isConnected) await prompt_attach();
                 if (prompt_dialog.open)
-                    await new Promise((resolve) => {
-                        prompt_dialog.addEventListener("close", () => resolve, { once: true });
+                    await new Promise<void>((resolve) => {
+                        prompt_dialog.addEventListener("close", () => resolve(), { once: true });
                     });
                 const texts: string[] = [];
                 if (type == "cross-domain") texts.push("Allow", "Block", "Go To Website");
@@ -128,13 +128,16 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
         const prompt_attach = async () => {
             if (document.documentElement) return document.documentElement.append(link_element, host_element);
             await new Promise<void>((resolve) => {
-                const observer = new MutationObserver(() => {
-                    if (!(document.documentElement instanceof HTMLElement)) return _void();
-                    document.documentElement.append(link_element, host_element);
-                    observer.disconnect();
-                    resolve();
-                });
-                observer.observe(document, { childList: true });
+                const observer = window.mutation_observer(
+                    document,
+                    () => {
+                        if (!(document.documentElement instanceof HTMLElement)) return _void();
+                        document.documentElement.append(link_element, host_element);
+                        observer.disconnect();
+                        resolve();
+                    },
+                    { childList: true },
+                );
             });
         };
         prompt_attach();
@@ -304,7 +307,7 @@ type Prompt_Choice = "positive" | "negative" | "neutral" | "dismiss";
         clone.sandbox.add("allow-same-origin");
         frame.replaceWith(clone);
     };
-    new MutationObserver(() => document.querySelectorAll<HTMLIFrameElement>(_frame_selector).forEach(_sandbox)).observe(document, {
+    window.mutation_observer(document, () => document.querySelectorAll<HTMLIFrameElement>(_frame_selector).forEach(_sandbox), {
         childList: true,
         subtree: true,
         attributes: true,
